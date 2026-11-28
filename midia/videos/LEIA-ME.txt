@@ -1,0 +1,8 @@
+Coloque aqui os vídeos da pasta Outros-Itens (com os mesmos nomes originais):
+- Blusa.mp4
+- Blusa-costas.mp4
+- Blusa-pb.mp4
+
+Eles já estão ligados aos cartões de vestuário no modal de compra do site.
+Para adicionar o curta-metragem ou outros vídeos, salve aqui e edite o bloco
+VIDEOS_BIBLIOTECA em html/V12-contos-sem-pontos.html.
