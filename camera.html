@@ -47,6 +47,7 @@ small{color:#a99a96;max-width:640px;text-align:center}
 <!-- >>> MUDE A REGRA AQUI: a assombração é sorteada a cada foto; este botão liga a opção de aparecer mais de uma -->
 <div class="linha"><button id="multi" class="vazado" aria-pressed="false">👻 Mais de uma assombração: desligado</button></div>
 <small id="estado" aria-live="polite"></small>
+<small style="opacity:.5">versão 21 · fundo preto · sorteio</small>
 <small>A foto é feita e editada só no seu aparelho: nada é gravado nem enviado. O arquivo só é salvo se você tocar em "Baixar foto".</small>
 
 <script>
@@ -157,7 +158,9 @@ async function capturar(){
 
 function compor(k,vivo){
   if(modoIA){ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);}                      // fundo completamente preto: só a pessoa e as assombrações
-  else{ctx.save();ctx.filter="saturate(.65) contrast(1.12) brightness(.92)";ctx.drawImage(foto,0,0);ctx.restore();ctx.fillStyle="rgba(8,0,2,"+ESCURIDAO+")";ctx.fillRect(0,0,W,H);}
+  else{ctx.save();ctx.filter="saturate(.65) contrast(1.12) brightness(.9)";ctx.drawImage(foto,0,0);ctx.restore();
+    // modo simples (sem recorte): bordas pretas, a pessoa fica no centro iluminado
+    const g=ctx.createRadialGradient(W/2,H*.55,H*.18,W/2,H*.55,H*.62);g.addColorStop(0,"rgba(0,0,0,0)");g.addColorStop(1,"rgba(0,0,0,1)");ctx.fillStyle=g;ctx.fillRect(0,0,W,H);}
   const s=performance.now()/1000;
   [...sorteadas].sort((p,q)=>(q.fundo?1:0)-(p.fundo?1:0)).forEach((o,idx)=>{            // as do fundo primeiro
     const img=imgs[o.a.id];if(!(img.complete&&img.naturalWidth)||k<=0)return;

@@ -1565,7 +1565,7 @@ let somSilenciado=false;
 },{once:false,passive:true}));
 
 /* ---------- câmera: assombração atrás de você (página camera.html dentro de um painel) ---------- */
-function abrirCamera(){$("camFrame").src="camera.html";$("camPainel").hidden=false;$("camFechar").focus();}
+function abrirCamera(){$("camFrame").src="camera.html?v="+Date.now();$("camPainel").hidden=false;$("camFechar").focus();}
 function fecharCamera(){if($("camPainel").hidden)return;$("camFrame").src="about:blank";$("camPainel").hidden=true;}
 $("camFechar").onclick=fecharCamera;
 
