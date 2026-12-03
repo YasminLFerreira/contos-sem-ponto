@@ -3,21 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Contos sem Pontos · Câmera assombrada (estudo)</title>
+<title>Contos sem Pontos · Quem está atrás de você?</title>
 <style>
+@font-face{font-family:"Metal Mania";src:url(fontes/MetalMania-Regular.ttf)}
 /* >>> MUDE A COR AQUI */
 :root{--fundo:#0b0506;--texto:#f2e9e6;--destaque:#86050f;--borda:rgba(255,255,255,.18)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.5 Lato,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px;min-height:100vh}
-h1{font:400 2rem 'Metal Mania',serif;margin:0;letter-spacing:.03em}
-.palco{position:relative;width:min(100%,720px);aspect-ratio:4/3;background:#000;border:1px solid var(--borda);border-radius:6px;overflow:hidden}
-canvas{width:100%;height:100%;display:block}
-.msg[hidden]{display:none}
+h1{font:400 2rem "Metal Mania",serif;margin:0;letter-spacing:.03em;text-align:center}
+.palco{position:relative;width:min(100%,720px);background:#000;border:1px solid var(--borda);border-radius:6px;overflow:hidden}
+canvas{width:100%;height:auto;display:block}
 .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:#cfc3c0}
+.msg[hidden]{display:none}
 .linha{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.linha[hidden]{display:none}
 button{font:700 .9rem Lato,system-ui,sans-serif;color:#fff;background:var(--destaque);border:1px solid var(--destaque);padding:10px 18px;border-radius:4px;cursor:pointer}
+button[hidden]{display:none}
 button.vazado{background:transparent;border-color:var(--borda)}
 button[aria-pressed="true"]{outline:2px solid #fff}
+button:disabled{opacity:.45;cursor:default}
 small{color:#a99a96;max-width:640px;text-align:center}
 </style>
 </head>
@@ -26,120 +30,189 @@ small{color:#a99a96;max-width:640px;text-align:center}
 
 <div class="palco">
   <canvas id="tela" width="960" height="720"></canvas>
-  <div class="msg" id="msg">Ligue a câmera para uma assombração aparecer atrás de você.</div>
+  <div class="msg" id="msg">Ligue a câmera, tire uma foto e descubra quem estava atrás de você.</div>
 </div>
 
-<div class="linha">
+<div class="linha" id="grupoCamera">
   <button id="ligar">Ligar câmera</button>
-  <button id="foto" class="vazado" disabled>Tirar foto</button>
+  <button id="foto" disabled>📷 Tirar foto</button>
   <button id="parar" class="vazado" disabled>Desligar</button>
 </div>
-<!-- >>> TROQUE A IMAGEM AQUI: assombrações disponíveis (arquivo, rótulo) -->
+<div class="linha" id="grupoResultado" hidden>
+  <button id="baixar">Baixar foto</button>
+  <button id="compartilhar" class="vazado" hidden>Compartilhar</button>
+  <button id="outra" class="vazado">Tirar outra</button>
+</div>
+<!-- >>> TROQUE A IMAGEM AQUI: quem aparece atrás da pessoa (escolha antes ou depois da foto) -->
 <div class="linha" id="escolha"></div>
 <small id="estado" aria-live="polite"></small>
-<small>A imagem da câmera é processada só no seu aparelho: nada é gravado nem enviado. Ao tirar a foto, o arquivo fica apenas no seu dispositivo.</small>
+<small>A foto é feita e editada só no seu aparelho: nada é gravado nem enviado. O arquivo só é salvo se você tocar em "Baixar foto".</small>
 
 <script>
-/* >>> MUDE OS DADOS AQUI: assombrações em close do rosto (x = % da largura; altura = % da altura do quadro) */
+/* >>> MUDE OS DADOS AQUI: assombrações em close (x = % da largura; altura = % da altura do quadro) */
 const ASSOMBRACOES=[
   {id:"amanda", rotulo:"Amanda", src:"midia/imagens/assombracoes/amanda-rosto.png", x:74, altura:84},
-  {id:"boneca", rotulo:"Boneca", src:"midia/imagens/assombracoes/boneca-rosto.png", x:26, altura:82},
+  {id:"boneca", rotulo:"Boneca", src:"midia/imagens/assombracoes/boneca-rosto.png", x:27, altura:68},
   {id:"maria",  rotulo:"Maria",  src:"midia/imagens/assombracoes/maria-rosto.png",  x:72, altura:92},
   {id:"josephine",rotulo:"Josephine",src:"midia/imagens/assombracoes/josephine-rosto.png",x:27,altura:90},
   {id:"lobisomem",rotulo:"Lobisomem",src:"midia/imagens/assombracoes/lobisomem-rosto.png",x:70,altura:88}
 ];
-/* >>> MUDE A REGRA AQUI: segundos até a assombração aparecer, opacidade final e escuridão do ambiente */
-const APARECE_EM=3.5, OPACIDADE=.85, ESCURIDAO=.3;
-/* Recorte da pessoa: arquivos locais da pasta vendor/mediapipe (nada é baixado da internet) */
-const MP_PASTA="vendor/mediapipe/";
+/* >>> MUDE A REGRA AQUI: contagem, tempo da aparição (s), opacidade final, escuridão do ambiente, texto da marca */
+const CONTAGEM=3, REVELA_APOS=.8, REVELA_DURACAO=2.6, OPACIDADE=.88, ESCURIDAO=.34;
+const MARCA="Contos sem Pontos · Entre Lendas";
+const MANCHA="midia/imagens/mancha-sangue.png";
+const MP_PASTA="vendor/mediapipe/";   // recorte da pessoa: arquivos locais, nada é baixado
 
 const $=id=>document.getElementById(id),tela=$("tela"),ctx=tela.getContext("2d");
-const W=tela.width,H=tela.height;
+let W=960,H=720;
 const video=document.createElement("video");video.playsInline=true;video.muted=true;video.setAttribute("playsinline","");
-const pessoa=document.createElement("canvas");pessoa.width=W;pessoa.height=H;const pc=pessoa.getContext("2d");
-let atual=ASSOMBRACOES[0],imgs={},stream=null,seg=null,modoIA=false,t0=0,ativo=false,raf=0;
+const foto=document.createElement("canvas"),fc=foto.getContext("2d");          // foto congelada (espelhada)
+const pessoa=document.createElement("canvas"),pc=pessoa.getContext("2d");      // só a pessoa recortada
+const grao=document.createElement("canvas");
+let atual=ASSOMBRACOES[0],imgs={},mancha=new Image(),stream=null,seg=null,modoIA=false,iaPronta=null;
+let estadoApp="parado",raf=0,tReveal=0,ultimaMascara=null,tContagem=0;
+mancha.src=MANCHA;
 
 ASSOMBRACOES.forEach(a=>{
   const i=new Image();i.src=a.src;imgs[a.id]=i;
   const b=document.createElement("button");b.className="vazado";b.textContent=a.rotulo;b.setAttribute("aria-pressed",a===atual);
-  b.onclick=()=>{atual=a;t0=performance.now();[...$("escolha").children].forEach(x=>x.setAttribute("aria-pressed",x===b));};
+  b.onclick=()=>{
+    atual=a;[...$("escolha").children].forEach(x=>x.setAttribute("aria-pressed",x===b));
+    if(estadoApp==="resultado"||estadoApp==="revelando")iniciarRevelacao();
+  };
   $("escolha").appendChild(b);
 });
-function status(t){$("estado").textContent=t;}
+const status=t=>{$("estado").textContent=t;};
 
-function carregarScript(src){return new Promise((ok,erro)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>erro(new Error("não carregou "+src));document.head.appendChild(s);});}
-async function carregarIA(){
-  try{
-    await carregarScript(MP_PASTA+"selfie_segmentation.js");
-    seg=new SelfieSegmentation({locateFile:f=>MP_PASTA+f});
-    seg.setOptions({modelSelection:1});      // 1 = modelo "landscape", mais rápido
-    seg.onResults(r=>{ultimaMascara=r.segmentationMask;});
-    await seg.initialize();
-    modoIA=true;status("Recorte ativo: a assombração fica atrás de você.");
-  }catch(e){console.warn("Recorte indisponível; usando modo simples.",e);modoIA=false;seg=null;status("Modo simples: a assombração aparece, mas sem passar por trás do seu corpo.");}
+/* ---------- recorte da pessoa (arquivos locais) ---------- */
+function carregarScript(src){return new Promise((ok,er)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>er(new Error("não carregou "+src));document.head.appendChild(s);});}
+function prepararIA(){
+  if(iaPronta)return iaPronta;
+  iaPronta=(async()=>{
+    try{
+      await carregarScript(MP_PASTA+"selfie_segmentation.js");
+      seg=new SelfieSegmentation({locateFile:f=>MP_PASTA+f});
+      seg.setOptions({modelSelection:0});      // 0 = modelo geral: melhor para foto parada
+      seg.onResults(r=>{ultimaMascara=r.segmentationMask;});
+      await seg.initialize();modoIA=true;
+    }catch(e){console.warn("Recorte indisponível; modo simples.",e);modoIA=false;seg=null;}
+  })();
+  return iaPronta;
 }
-let ultimaMascara=null;
 
-function espelhado(c,fonte,w=W,h=H){c.save();c.translate(W,0);c.scale(-1,1);c.drawImage(fonte,0,0,w,h);c.restore();}
+/* ---------- geometria: o quadro acompanha a proporção da câmera ---------- */
+function ajustarQuadro(){
+  const vw=video.videoWidth||960,vh=video.videoHeight||720,esc=Math.min(1,1080/Math.max(vw,vh));
+  W=Math.round(vw*esc);H=Math.round(vh*esc);
+  [tela,foto,pessoa].forEach(c=>{c.width=W;c.height=H;});
+  grao.width=grao.height=256;const g=grao.getContext("2d"),d=g.createImageData(256,256);   // grão de filme
+  for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=26;}
+  g.putImageData(d,0,0);
+}
+function espelhar(c,fonte){c.save();c.translate(W,0);c.scale(-1,1);c.drawImage(fonte,0,0,W,H);c.restore();}
+function vinheta(c,forca){
+  const g=c.createRadialGradient(W/2,H/2,H*.28,W/2,H/2,Math.max(W,H)*.75);
+  g.addColorStop(0,"rgba(0,0,0,0)");g.addColorStop(1,"rgba(0,0,0,"+forca+")");c.fillStyle=g;c.fillRect(0,0,W,H);
+}
 
-function desenharFantasma(){
-  const img=imgs[atual.id];if(!img.complete||!img.naturalWidth)return;
-  const s=(performance.now()-t0)/1000,k=Math.max(0,Math.min(1,(s-APARECE_EM)/2.5));
-  if(k<=0)return;
-  const zoom=1.08-.08*k;                                   // chega devagar, "aproximando"
-  const h=H*atual.altura/100*zoom,w=h*img.naturalWidth/img.naturalHeight;
-  const tremida=Math.sin(s*1.3)*4,flick=Math.random()<.04?.35:1;
-  ctx.save();ctx.globalAlpha=k*OPACIDADE*flick;
-  ctx.filter="brightness(.8) contrast(1.15) saturate(.85)";
-  ctx.drawImage(img,W*atual.x/100-w/2+tremida,H*.5-h*.5+Math.sin(s*.8)*5,w,h);
-  ctx.restore();
-}
-function vinheta(){
-  const g=ctx.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.85);
-  g.addColorStop(0,"rgba(0,0,0,0)");g.addColorStop(1,"rgba(0,0,0,.65)");
-  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-}
-async function quadro(){
-  if(!ativo)return;
+/* ---------- quadro ao vivo (só espelho, sem efeitos) ---------- */
+function quadroAoVivo(){
+  if(estadoApp!=="ao-vivo"&&estadoApp!=="contagem")return;
   if(video.readyState>=2){
-    if(modoIA&&seg){try{await seg.send({image:video});}catch(e){console.warn(e);}}
-    // 1) fundo = câmera espelhada e escurecida
-    espelhado(ctx,video);ctx.fillStyle="rgba(8,0,2,"+ESCURIDAO+")";ctx.fillRect(0,0,W,H);
-    // 2) assombração
-    desenharFantasma();
-    // 3) pessoa recortada por cima (só no modo com recorte)
-    if(modoIA&&ultimaMascara){
-      pc.save();pc.globalCompositeOperation="source-over";pc.clearRect(0,0,W,H);
-      pc.filter="blur(2px)";pc.save();pc.translate(W,0);pc.scale(-1,1);pc.drawImage(ultimaMascara,0,0,W,H);pc.restore();pc.filter="none";
-      pc.globalCompositeOperation="source-in";espelhado(pc,video);pc.restore();
-      ctx.drawImage(pessoa,0,0);
+    espelhar(ctx,video);vinheta(ctx,.35);
+    if(estadoApp==="contagem"){
+      const rest=CONTAGEM-(performance.now()-tContagem)/1000,n=Math.ceil(rest);
+      if(rest<=0){capturar();return;}
+      ctx.save();ctx.font=`${Math.round(H*.32)}px "Metal Mania",serif`;ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.fillStyle="rgba(255,255,255,.9)";ctx.shadowColor="#86050f";ctx.shadowBlur=30;ctx.fillText(n,W/2,H/2);ctx.restore();
     }
-    vinheta();
   }
-  raf=requestAnimationFrame(quadro);
+  raf=requestAnimationFrame(quadroAoVivo);
 }
 
+/* ---------- captura e edição ---------- */
+async function capturar(){
+  estadoApp="processando";cancelAnimationFrame(raf);
+  espelhar(fc,video);                                       // congela a foto (já espelhada)
+  ctx.drawImage(foto,0,0);ctx.fillStyle="rgba(255,255,255,.85)";ctx.fillRect(0,0,W,H);   // flash
+  status("Revelando quem estava atrás de você…");
+  await prepararIA();
+  ultimaMascara=null;
+  if(modoIA&&seg){try{await seg.send({image:foto});}catch(e){console.warn(e);}}
+  pc.clearRect(0,0,W,H);
+  if(modoIA&&ultimaMascara){
+    pc.save();pc.filter="blur(1.5px)";pc.drawImage(ultimaMascara,0,0,W,H);pc.filter="none";
+    pc.globalCompositeOperation="source-in";pc.drawImage(foto,0,0);pc.restore();
+  }else modoIA=false;
+  status(modoIA?"Recorte feito: a assombração está atrás de você.":"Modo simples: a assombração aparece na borda, sem passar por trás do seu corpo.");
+  $("grupoCamera").hidden=true;$("grupoResultado").hidden=false;
+  $("compartilhar").hidden=!(navigator.canShare&&navigator.share);
+  iniciarRevelacao();
+}
+
+function compor(k,vivo){
+  ctx.save();ctx.filter="saturate(.65) contrast(1.12) brightness(.92)";ctx.drawImage(foto,0,0);ctx.restore();   // fundo: a foto
+  ctx.fillStyle="rgba(8,0,2,"+ESCURIDAO+")";ctx.fillRect(0,0,W,H);
+  const img=imgs[atual.id];
+  if(img.complete&&img.naturalWidth&&k>0){                                                                       // assombração em close
+    const s=performance.now()/1000,zoom=1.1-.1*k,h=H*atual.altura/100*zoom,w=h*img.naturalWidth/img.naturalHeight;
+    const flick=vivo&&Math.random()<.05?.4:1;
+    let x=W*atual.x/100;if(!modoIA)x=atual.x>50?W-w*.4:w*.4;
+    ctx.save();ctx.globalAlpha=k*OPACIDADE*flick;ctx.filter="brightness(.85) contrast(1.15) saturate(.85)";
+    ctx.drawImage(img,x-w/2+(vivo?Math.sin(s*1.3)*3:0),H*.5-h*.5,w,h);ctx.restore();
+  }
+  if(modoIA)ctx.drawImage(pessoa,0,0);                                                                           // pessoa por cima
+  if(mancha.complete&&mancha.naturalWidth){                                                                      // sangue no canto
+    ctx.save();ctx.globalAlpha=.5*k;ctx.globalCompositeOperation="multiply";
+    const m=Math.min(W,H)*.5;ctx.drawImage(mancha,W-m*.8,-m*.2,m,m);ctx.restore();}
+  ctx.save();ctx.fillStyle=ctx.createPattern(grao,"repeat");ctx.globalCompositeOperation="overlay";ctx.fillRect(0,0,W,H);ctx.restore();
+  vinheta(ctx,.75);
+  ctx.save();ctx.font=`${Math.round(H*.035)}px "Metal Mania",serif`;ctx.fillStyle="rgba(255,255,255,.82)";
+  ctx.shadowColor="rgba(134,5,15,.9)";ctx.shadowBlur=10;ctx.textBaseline="bottom";ctx.fillText(MARCA,W*.04,H*.965);ctx.restore();
+}
+function iniciarRevelacao(){
+  cancelAnimationFrame(raf);estadoApp="revelando";tReveal=performance.now();
+  const passo=()=>{
+    const s=(performance.now()-tReveal)/1000,k=Math.max(0,Math.min(1,(s-REVELA_APOS)/REVELA_DURACAO));
+    if(k<1){compor(k,true);raf=requestAnimationFrame(passo);}
+    else{compor(1,false);estadoApp="resultado";}
+  };
+  passo();
+}
+
+/* ---------- botões ---------- */
 $("ligar").onclick=async()=>{
   $("msg").hidden=false;$("msg").textContent="Pedindo permissão da câmera…";
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
     $("msg").textContent="Este navegador ou endereço não permite câmera (é preciso https:// ou localhost).";return;}
-  try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});
-  }catch(e){
-    $("msg").textContent=e.name==="NotAllowedError"?"Sem permissão da câmera. Libere no cadeado do navegador e tente de novo.":"Não encontrei uma câmera disponível.";return;}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});}
+  catch(e){$("msg").textContent=e.name==="NotAllowedError"?"Sem permissão da câmera. Libere no cadeado do navegador e tente de novo.":"Não encontrei uma câmera disponível.";return;}
   video.srcObject=stream;await video.play();
+  if(!video.videoWidth)await new Promise(r=>video.addEventListener("loadedmetadata",r,{once:true}));
+  ajustarQuadro();if(document.fonts)document.fonts.load('40px "Metal Mania"');
   $("msg").hidden=true;$("ligar").disabled=true;$("foto").disabled=false;$("parar").disabled=false;
-  t0=performance.now();ativo=true;status("Carregando o recorte…");
-  raf=requestAnimationFrame(quadro);     // começa no modo simples e melhora quando o recorte carrega
-  carregarIA();
+  status("Posicione-se e toque em “Tirar foto”.");
+  prepararIA();                                             // carrega o recorte enquanto a pessoa se posiciona
+  estadoApp="ao-vivo";raf=requestAnimationFrame(quadroAoVivo);
+};
+$("foto").onclick=()=>{if(estadoApp!=="ao-vivo")return;tContagem=performance.now();estadoApp="contagem";$("foto").disabled=true;status("Fique parado…");};
+$("outra").onclick=()=>{
+  cancelAnimationFrame(raf);$("grupoCamera").hidden=false;$("grupoResultado").hidden=true;$("foto").disabled=false;
+  status("Posicione-se e toque em “Tirar foto”.");estadoApp="ao-vivo";raf=requestAnimationFrame(quadroAoVivo);
 };
 $("parar").onclick=()=>{
-  ativo=false;cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+  cancelAnimationFrame(raf);estadoApp="parado";if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
   ctx.clearRect(0,0,W,H);$("msg").hidden=false;$("msg").textContent="Câmera desligada.";status("");
-  $("ligar").disabled=false;$("foto").disabled=true;$("parar").disabled=true;
+  $("ligar").disabled=false;$("foto").disabled=true;$("parar").disabled=true;$("grupoCamera").hidden=false;$("grupoResultado").hidden=true;
 };
-$("foto").onclick=()=>{
-  const a=document.createElement("a");a.href=tela.toDataURL("image/png");a.download="contos-sem-pontos-assombrado.png";a.click();
+function arquivoFinal(){return new Promise(r=>{compor(1,false);tela.toBlob(b=>r(b),"image/png");});}
+$("baixar").onclick=async()=>{
+  const b=await arquivoFinal(),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="contos-sem-pontos-assombrado.png";a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+};
+$("compartilhar").onclick=async()=>{
+  const b=await arquivoFinal(),f=new File([b],"contos-sem-pontos-assombrado.png",{type:"image/png"});
+  try{if(navigator.canShare({files:[f]}))await navigator.share({files:[f],title:"Contos sem Pontos"});}catch(e){}
 };
 </script>
 </body>
