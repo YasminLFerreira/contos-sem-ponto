@@ -41,10 +41,11 @@ small{color:#a99a96;max-width:640px;text-align:center}
 <div class="linha" id="grupoResultado" hidden>
   <button id="baixar">Baixar foto</button>
   <button id="compartilhar" class="vazado" hidden>Compartilhar</button>
-  <button id="outra" class="vazado">Tirar outra</button>
+  <button id="sortear" class="vazado">Sortear outras</button>
+  <button id="outra" class="vazado">Tirar outra foto</button>
 </div>
-<!-- >>> TROQUE A IMAGEM AQUI: quem aparece atrás da pessoa (escolha antes ou depois da foto) -->
-<div class="linha" id="escolha"></div>
+<!-- >>> MUDE A REGRA AQUI: a assombração é sorteada a cada foto; este botão liga a opção de aparecer mais de uma -->
+<div class="linha"><button id="multi" class="vazado" aria-pressed="false">👻 Mais de uma assombração: desligado</button></div>
 <small id="estado" aria-live="polite"></small>
 <small>A foto é feita e editada só no seu aparelho: nada é gravado nem enviado. O arquivo só é salvo se você tocar em "Baixar foto".</small>
 
@@ -69,19 +70,23 @@ const video=document.createElement("video");video.playsInline=true;video.muted=t
 const foto=document.createElement("canvas"),fc=foto.getContext("2d");          // foto congelada (espelhada)
 const pessoa=document.createElement("canvas"),pc=pessoa.getContext("2d");      // só a pessoa recortada
 const grao=document.createElement("canvas");
-let atual=ASSOMBRACOES[0],imgs={},mancha=new Image(),stream=null,seg=null,modoIA=false,iaPronta=null;
+let imgs={},mancha=new Image(),stream=null,seg=null,modoIA=false,iaPronta=null;
 let estadoApp="parado",raf=0,tReveal=0,ultimaMascara=null,tContagem=0;
 mancha.src=MANCHA;
 
-ASSOMBRACOES.forEach(a=>{
-  const i=new Image();i.src=a.src;imgs[a.id]=i;
-  const b=document.createElement("button");b.className="vazado";b.textContent=a.rotulo;b.setAttribute("aria-pressed",a===atual);
-  b.onclick=()=>{
-    atual=a;[...$("escolha").children].forEach(x=>x.setAttribute("aria-pressed",x===b));
-    if(estadoApp==="resultado"||estadoApp==="revelando")iniciarRevelacao();
-  };
-  $("escolha").appendChild(b);
-});
+ASSOMBRACOES.forEach(a=>{const i=new Image();i.src=a.src;imgs[a.id]=i;});
+let sorteadas=[],varias=false;
+/* >>> MUDE A REGRA AQUI: quantas aparecem quando "mais de uma" está ligado (2 ou 3) e as posições (% da largura) */
+const POSICOES_VARIAS=[27,73,50];
+function sortear(){
+  const emb=[...ASSOMBRACOES].sort(()=>Math.random()-.5);
+  const n=varias?(Math.random()<.4?3:2):1;
+  const lado=Math.random()<.5?27:73;
+  sorteadas=emb.slice(0,n).map((a,i)=>({a,x:varias?POSICOES_VARIAS[i]:lado,escala:varias?(i===2?.78:.92):1,fundo:i===2}));
+}
+$("multi").onclick=()=>{varias=!varias;$("multi").setAttribute("aria-pressed",varias);
+  $("multi").textContent="👻 Mais de uma assombração: "+(varias?"ligado":"desligado");
+  if(estadoApp==="resultado"||estadoApp==="revelando"){sortear();iniciarRevelacao();}};
 const status=t=>{$("estado").textContent=t;};
 
 /* ---------- recorte da pessoa (arquivos locais) ---------- */
@@ -135,7 +140,7 @@ async function capturar(){
   estadoApp="processando";cancelAnimationFrame(raf);
   espelhar(fc,video);                                       // congela a foto (já espelhada)
   ctx.drawImage(foto,0,0);ctx.fillStyle="rgba(255,255,255,.85)";ctx.fillRect(0,0,W,H);   // flash
-  status("Revelando quem estava atrás de você…");
+  sortear();status("Revelando quem estava atrás de você…");
   await prepararIA();
   ultimaMascara=null;
   if(modoIA&&seg){try{await seg.send({image:foto});}catch(e){console.warn(e);}}
@@ -144,29 +149,31 @@ async function capturar(){
     pc.save();pc.filter="blur(1.5px)";pc.drawImage(ultimaMascara,0,0,W,H);pc.filter="none";
     pc.globalCompositeOperation="source-in";pc.drawImage(foto,0,0);pc.restore();
   }else modoIA=false;
-  status(modoIA?"Recorte feito: a assombração está atrás de você.":"Modo simples: a assombração aparece na borda, sem passar por trás do seu corpo.");
+  status(modoIA?"Recorte feito: fundo preto e a assombração atrás de você.":"Modo simples: a assombração aparece na borda, sem passar por trás do seu corpo.");
   $("grupoCamera").hidden=true;$("grupoResultado").hidden=false;
   $("compartilhar").hidden=!(navigator.canShare&&navigator.share);
   iniciarRevelacao();
 }
 
 function compor(k,vivo){
-  ctx.save();ctx.filter="saturate(.65) contrast(1.12) brightness(.92)";ctx.drawImage(foto,0,0);ctx.restore();   // fundo: a foto
-  ctx.fillStyle="rgba(8,0,2,"+ESCURIDAO+")";ctx.fillRect(0,0,W,H);
-  const img=imgs[atual.id];
-  if(img.complete&&img.naturalWidth&&k>0){                                                                       // assombração em close
-    const s=performance.now()/1000,zoom=1.1-.1*k,h=H*atual.altura/100*zoom,w=h*img.naturalWidth/img.naturalHeight;
+  if(modoIA){ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);}                      // fundo completamente preto: só a pessoa e as assombrações
+  else{ctx.save();ctx.filter="saturate(.65) contrast(1.12) brightness(.92)";ctx.drawImage(foto,0,0);ctx.restore();ctx.fillStyle="rgba(8,0,2,"+ESCURIDAO+")";ctx.fillRect(0,0,W,H);}
+  const s=performance.now()/1000;
+  [...sorteadas].sort((p,q)=>(q.fundo?1:0)-(p.fundo?1:0)).forEach((o,idx)=>{            // as do fundo primeiro
+    const img=imgs[o.a.id];if(!(img.complete&&img.naturalWidth)||k<=0)return;
+    const zoom=1.1-.1*k,h=H*o.a.altura/100*zoom*o.escala,w=h*img.naturalWidth/img.naturalHeight;
     const flick=vivo&&Math.random()<.05?.4:1;
-    let x=W*atual.x/100;if(!modoIA)x=atual.x>50?W-w*.4:w*.4;
-    ctx.save();ctx.globalAlpha=k*OPACIDADE*flick;ctx.filter="brightness(.85) contrast(1.15) saturate(.85)";
-    ctx.drawImage(img,x-w/2+(vivo?Math.sin(s*1.3)*3:0),H*.5-h*.5,w,h);ctx.restore();
-  }
-  if(modoIA)ctx.drawImage(pessoa,0,0);                                                                           // pessoa por cima
-  if(mancha.complete&&mancha.naturalWidth){                                                                      // sangue no canto
-    ctx.save();ctx.globalAlpha=.5*k;ctx.globalCompositeOperation="multiply";
+    let x=W*o.x/100;if(!modoIA)x=o.x>50?W-w*.4:w*.4;
+    ctx.save();ctx.globalAlpha=k*OPACIDADE*flick*(o.fundo?.75:1);ctx.filter="brightness(.9) contrast(1.15) saturate(.85)";
+    ctx.shadowColor="rgba(150,10,24,.75)";ctx.shadowBlur=36;                           // brilho vinho para destacar do preto
+    ctx.drawImage(img,x-w/2+(vivo?Math.sin(s*1.3+idx)*3:0),H*.5-h*.5+(o.fundo?H*.04:0),w,h);ctx.restore();
+  });
+  if(modoIA)ctx.drawImage(pessoa,0,0);                                                  // pessoa por cima
+  if(mancha.complete&&mancha.naturalWidth){
+    ctx.save();ctx.globalAlpha=.5*k;ctx.globalCompositeOperation="screen";
     const m=Math.min(W,H)*.5;ctx.drawImage(mancha,W-m*.8,-m*.2,m,m);ctx.restore();}
   ctx.save();ctx.fillStyle=ctx.createPattern(grao,"repeat");ctx.globalCompositeOperation="overlay";ctx.fillRect(0,0,W,H);ctx.restore();
-  vinheta(ctx,.75);
+  vinheta(ctx,.7);
   ctx.save();ctx.font=`${Math.round(H*.035)}px "Metal Mania",serif`;ctx.fillStyle="rgba(255,255,255,.82)";
   ctx.shadowColor="rgba(134,5,15,.9)";ctx.shadowBlur=10;ctx.textBaseline="bottom";ctx.fillText(MARCA,W*.04,H*.965);ctx.restore();
 }
@@ -196,6 +203,7 @@ $("ligar").onclick=async()=>{
   estadoApp="ao-vivo";raf=requestAnimationFrame(quadroAoVivo);
 };
 $("foto").onclick=()=>{if(estadoApp!=="ao-vivo")return;tContagem=performance.now();estadoApp="contagem";$("foto").disabled=true;status("Fique parado…");};
+$("sortear").onclick=()=>{if(estadoApp==="resultado"||estadoApp==="revelando"){sortear();iniciarRevelacao();}};
 $("outra").onclick=()=>{
   cancelAnimationFrame(raf);$("grupoCamera").hidden=false;$("grupoResultado").hidden=true;$("foto").disabled=false;
   status("Posicione-se e toque em “Tirar foto”.");estadoApp="ao-vivo";raf=requestAnimationFrame(quadroAoVivo);
